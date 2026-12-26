@@ -7,9 +7,10 @@ import SwiftUI
     var body: some Scene {
         Window("MacMTP", id: "main") {
             MainWindow().environment(delegate.model)
+                .onAppear { delegate.showWindow = { openWindow(id: "main") } }
         }
-        .defaultSize(width: 1040, height: 640)
-        .commands { Commands(model: delegate.model, about: { openWindow(id: "about") }) }
+        .defaultSize(width: 1120, height: 680)
+        .commands { Commands(model: delegate.model, about: { openWindow(id: "about") }, showWindow: { openWindow(id: "main") }) }
 
         Window("About MacMTP", id: "about") { AboutView() }
             .windowResizability(.contentSize)
@@ -21,6 +22,8 @@ import SwiftUI
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
     private let simulation: SimulatedSource?
     let model: AppModel
+    /// Brings the window back after it was closed.
+    var showWindow: () -> Void = {}
 
     override init() {
         // "--simulate phone" shows a pretend device, "--appearance dark" overrides the system setting.
@@ -47,6 +50,11 @@ import SwiftUI
     /// A running transfer goes on without the window; the Dock icon brings it back.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !model.transfers.isActive }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if !hasVisibleWindows { showWindow() }
+        return true
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if model.transfers.isActive {
             let alert = NSAlert()
@@ -70,6 +78,7 @@ import SwiftUI
 private struct Commands: SwiftUI.Commands {
     @Bindable var model: AppModel
     let about: () -> Void
+    let showWindow: () -> Void
 
     var body: some SwiftUI.Commands {
         CommandGroup(replacing: .appInfo) { Button("About MacMTP", action: about) }
@@ -77,9 +86,9 @@ private struct Commands: SwiftUI.Commands {
             Button("Open") { model.open(model.selection) }
                 .keyboardShortcut("o").disabled(model.selection.count != 1)
             Divider()
-            Button("Send Files…", systemImage: "tray.and.arrow.up") { model.chooseFilesToSend() }
+            Button("Send Files…", systemImage: "arrow.up") { model.chooseFilesToSend() }
                 .keyboardShortcut("s", modifiers: [.command, .shift]).disabled(!model.canSend)
-            Button("Get Selected Items…", systemImage: "tray.and.arrow.down") { model.get(model.selection) }
+            Button("Get Selected Items…", systemImage: "arrow.down") { model.get(model.selection) }
                 .keyboardShortcut("g", modifiers: [.command, .shift]).disabled(!model.canGet)
             Button("Stop Transfer…") { if let t = model.activeTransfer { model.stop(t) } }
                 .keyboardShortcut(".").disabled(!model.transfers.isActive)
@@ -112,6 +121,9 @@ private struct Commands: SwiftUI.Commands {
                     if n < 9 { button.keyboardShortcut(KeyEquivalent(Character("\(n + 1)"))) } else { button }
                 }
             }
+        }
+        CommandGroup(before: .windowList) {
+            Button("MacMTP", action: showWindow).keyboardShortcut("0")
         }
         CommandGroup(replacing: .help) {
             Link("MacMTP on GitHub", destination: URL(string: "https://github.com/xMikeyzZ/macmtp")!)

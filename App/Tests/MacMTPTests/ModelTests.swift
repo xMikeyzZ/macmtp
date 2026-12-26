@@ -82,6 +82,20 @@ import Testing
         #expect(m.transfers.all[0].skipped == 3)
     }
 
+    @Test func transfersWaitForEachOther() async throws {
+        let d = SimulatedDevice.phone()
+        let m = try await open(d, "Movies")
+        d.speed = 20e6
+        let clip = try file("clip.mov", 6_000_000)
+        m.send([clip])
+        m.send([clip])
+        #expect(m.transfers.all.map(\.phase) == [.waiting, .waiting])
+        m.goUp() // a folder can be opened while files are being copied
+        try await wait("both are done") { !m.transfers.isActive }
+        #expect(m.transfers.all[1].copied == 1 && m.transfers.all[0].skipped == 1)
+        #expect(m.placeName == "Internal shared storage" && !m.rows.isEmpty)
+    }
+
     @Test func protectedStorages() async throws {
         let m = try await open(.console())
         m.go(to: Location(device: 7, storage: 3))
@@ -106,6 +120,10 @@ import Testing
         try await wait("stopped") { !t.isActive }
         #expect(t.files.map(\.status) == [.failed("Incomplete"), .notCopied])
         #expect(m.device?.state == .needsRestart("The transfer was stopped."))
+        #expect(m.storage == nil && m.placeName == "Pixel 8")
+        m.connect(m.device!)
+        try await wait("starts over at the top level") { m.location?.folders == [] && m.rows.contains { $0.name == "Movies" } }
+        #expect(m.device?.state == .ready && !m.canGoBack)
     }
 
     @Test func stoppingAfterTheFile() async throws {

@@ -16,25 +16,25 @@ struct MainWindow: View {
                 .toolbar { toolbar }
         }
         .inspector(isPresented: $model.showsTransfers) {
-            TransferList().inspectorColumnWidth(min: 260, ideal: 300, max: 420)
+            TransferList().inspectorColumnWidth(min: 260, ideal: 290, max: 420)
         }
         .frame(minHeight: 420)
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .navigation) {
-            ControlGroup {
-                Button("Back", systemImage: "chevron.backward") { model.goBack() }
-                    .disabled(!model.canGoBack).help("Go back")
-                Button("Forward", systemImage: "chevron.forward") { model.goForward() }
-                    .disabled(!model.canGoForward).help("Go forward")
-            }
+        ToolbarItemGroup(placement: .navigation) {
+            Button("Back", systemImage: "chevron.backward") { model.goBack() }
+                .disabled(!model.canGoBack).help("Go back")
+            Button("Forward", systemImage: "chevron.forward") { model.goForward() }
+                .disabled(!model.canGoForward).help("Go forward")
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            Button("Send", systemImage: "tray.and.arrow.up") { model.chooseFilesToSend() }
+            Button("Send", systemImage: "arrow.up") { model.chooseFilesToSend() }
+                .labelStyle(.titleAndIcon) // the two things the app is for, and the symbols alone look alike
                 .disabled(!model.canSend)
                 .help("Send files from this Mac to the open folder")
-            Button("Get", systemImage: "tray.and.arrow.down") { model.get(model.selection) }
+            Button("Get", systemImage: "arrow.down") { model.get(model.selection) }
+                .labelStyle(.titleAndIcon)
                 .disabled(!model.canGet)
                 .help("Save the selected files and folders on this Mac")
         }
@@ -50,7 +50,7 @@ private struct Sidebar: View {
 
     var body: some View {
         let selected = Binding<Location?> {
-            model.location.map { Location(device: $0.device, storage: $0.storage) }
+            model.location.map { Location(device: $0.device, storage: model.storage?.id) }
         } set: { if let l = $0 { model.go(to: l) } }
         List(selection: selected) {
             ForEach(model.devices) { device in
@@ -72,6 +72,7 @@ private struct Sidebar: View {
                                 .labelStyle(.iconOnly)
                                 .buttonStyle(.borderless)
                                 .disabled(model.transfers.isActive)
+                                .padding(.trailing, 6)
                                 .help("Disconnect, so that other programs can use the device")
                         }
                     }

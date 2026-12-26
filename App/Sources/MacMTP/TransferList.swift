@@ -22,7 +22,7 @@ struct TransferList: View {
         .toolbar {
             if transfers.hasFinished {
                 ToolbarItem {
-                    Button("Clear Finished", systemImage: "checklist.checked") { transfers.clearFinished() }
+                    Button("Clear") { transfers.clearFinished() }
                         .help("Remove finished transfers from the list")
                 }
             }
@@ -42,14 +42,15 @@ private struct Overview: View {
                 Spacer(minLength: 8)
                 if transfer.isActive {
                     Button("Stop", systemImage: "xmark.circle.fill") { model.stop(transfer) }
-                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        .labelStyle(SmallIcon()).buttonStyle(.borderless)
                         .disabled(transfer.stopsAfterFile)
+                        .accessibilityLabel("Stop")
                         .help("Stop this transfer")
                 } else if let folder = transfer.folder, transfer.copied > 0 {
                     Button("Show in Finder", systemImage: "magnifyingglass.circle.fill") {
                         NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folder.path)
                     }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless).help("Show in Finder")
+                    .labelStyle(SmallIcon()).buttonStyle(.borderless).help("Show in Finder").accessibilityLabel("Show in Finder")
                 }
             }
             if transfer.isActive {
@@ -70,13 +71,14 @@ private struct Overview: View {
 
     private var title: String {
         let place = transfer.destination
+        let nothing = transfer.copied == 0
         switch (transfer.kind, transfer.isActive) {
         case (.send, true): return "Sending to “\(place)”"
-        case (.send, false): return "Sent to “\(place)”"
-        case (.install, true): return "Installing with “\(place)”"
-        case (.install, false): return "Installed with “\(place)”"
+        case (.send, false): return "\(nothing ? "Nothing sent" : "Sent") to “\(place)”"
+        case (.install, true): return "Installing on \(place)"
+        case (.install, false): return "\(nothing ? "Nothing installed" : "Installed") on \(place)"
         case (.get, true): return "Saving to “\(place)”"
-        case (.get, false): return "Saved to “\(place)”"
+        case (.get, false): return "\(nothing ? "Nothing saved" : "Saved") to “\(place)”"
         }
     }
 
@@ -103,6 +105,7 @@ private struct Overview: View {
             lines.append(transfer.copied == all ? (all == 1 ? "1 file \(verb)." : "All \(all) files \(verb).") : "\(transfer.copied) of \(all) files \(verb).")
         } else if transfer.problem == nil { lines.append("There were no files to copy.") }
         if transfer.skipped > 0 { lines.append(transfer.skipped == 1 ? "1 was already there." : "\(transfer.skipped) were already there.") }
+        if transfer.failed > 0 { lines.append("\(transfer.failed) failed.") }
         if transfer.unreadable > 0 { lines.append("\(transfer.unreadable) entries on the device could not be read.") }
         return lines.joined(separator: " ")
     }
@@ -111,6 +114,13 @@ private struct Overview: View {
         if seconds < 60 { return "\(max(1, Int(seconds.rounded(.up)))) s left" }
         let minutes = Int((seconds / 60).rounded(.up))
         return minutes < 60 ? "\(minutes) min left" : "\(minutes / 60) h \(minutes % 60) min left"
+    }
+}
+
+/// An icon-only button that is still easy to hit.
+private struct SmallIcon: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.icon.imageScale(.large).frame(width: 24, height: 24).contentShape(.rect)
     }
 }
 

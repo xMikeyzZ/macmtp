@@ -48,12 +48,13 @@ import Observation
     var isWaitingForDevice: Bool { current != nil && kind != .get && done == total }
     var copied: Int { files.lazy.filter { $0.status == .copied }.count }
     var skipped: Int { files.lazy.filter { $0.status == .skipped }.count }
+    var failed: Int { files.lazy.filter { if case .failed = $0.status { true } else { false } }.count }
     var position: Int { (current ?? 0) + 1 }
 
     /// Nil if the device did not say how large some files are.
     var bytes: (done: UInt64, total: UInt64)? {
         var all: UInt64 = 0, finished: UInt64 = 0
-        for f in files {
+        for f in files where [.copied, .waiting, .copying].contains(f.status) {
             guard let size = f.id == current ? total ?? f.size : f.size else { return nil }
             switch f.status {
             case .copied: all += size; finished += size

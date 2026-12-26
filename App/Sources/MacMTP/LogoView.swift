@@ -7,6 +7,7 @@ struct LogoView: View {
     var reveals = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.displayScale) private var scale
     @State private var visible = 0
 
     private static let logo = Logo.large
@@ -26,8 +27,8 @@ struct LogoView: View {
                 for (x, c) in line.enumerated() {
                     func fill(_ color: Color, top: Double = 0, height: Double = 1, opacity: Double = 1) {
                         // Edges on whole pixels, so neighbouring cells meet without a seam.
-                        let x0 = (Double(x) * w * 2).rounded() / 2, x1 = (Double(x + 1) * w * 2).rounded() / 2
-                        let y0 = ((Double(y) + top) * h * 2).rounded() / 2, y1 = ((Double(y) + top + height) * h * 2).rounded() / 2
+                        let x0 = (Double(x) * w * scale).rounded() / scale, x1 = (Double(x + 1) * w * scale).rounded() / scale
+                        let y0 = ((Double(y) + top) * h * scale).rounded() / scale, y1 = ((Double(y) + top + height) * h * scale).rounded() / scale
                         context.fill(Path(CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)), with: .color(color.opacity(opacity)))
                     }
                     let mark = y < Self.light.count && x < Self.light[y].count ? Self.light[y][x] : " "

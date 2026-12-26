@@ -105,7 +105,8 @@ final class USBSource: DeviceSource {
         switch (error as? ConnectionLost)?.reason ?? error {
         case MTPError.interrupted: return "The transfer was stopped."
         case MTPError.usb(let detail): return "The connection broke off: \(detail)."
-        case let e as MTPError: return e.description
+        case let e as MTPError: // the numbers in brackets only help in a terminal
+            return e.description.replacingOccurrences(of: #" \(operation 0x.*\)$"#, with: "", options: .regularExpression)
         case let e: return e.localizedDescription
         }
     }

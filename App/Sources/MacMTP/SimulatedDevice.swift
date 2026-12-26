@@ -35,7 +35,11 @@ final class SimulatedDevice: Transport {
         return handle
     }
 
-    func close() {}
+    /// Starts over, like a device whose MTP mode was restarted.
+    func close() {
+        lock.lock(); aborted = false; lock.unlock()
+        replies = []; sending = 0; receiving = false; incoming = Data(); breaksAfter = nil
+    }
     func abort() { lock.lock(); aborted = true; lock.unlock() }
 
     private func wait(_ seconds: Double) throws {
@@ -187,7 +191,7 @@ extension SimulatedDevice {
         let isConsole = ["console", "install", "readonly", "installing"].contains(scenario)
         let device: SimulatedDevice = isConsole ? .console() : .phone()
         if scenario == "locked" { device.volumes = [] }
-        if scenario == "stopped" { device.breaksAfter = 60_000_000 }
+        if scenario == "stopped" { device.breaksAfter = 20_000_000 }
         let scenario = scenario
         return [FoundDevice(id: 1, name: device.name, owner: { scenario == "busy" ? "pid 1234, OpenMTP" : nil }) {
             if scenario == "connecting" { Thread.sleep(forTimeInterval: 600) }
@@ -242,7 +246,7 @@ extension SimulatedDevice {
             model.send([file("Ski trip 2026.mov", 24_000_000), file("Ski trip 2026 (long version).mov", 2_900_000_000),
                         file("Lift tickets.pdf", 380_000), file("Hut booking.pdf", 120_000)])
         case "installing": model.send([file("Homebrew Tool 1.2.nsp", 12_000_000), file("Notes.txt", 10)])
-        case "stopped": model.send([file("Harbour.flac", 41_000_000), file("Slow Trains.flac", 38_000_000), file("Garden.flac", 30_000_000)])
+        case "stopped": model.send([file("Harbour.flac", 12_000_000), file("Slow Trains.flac", 38_000_000), file("Garden.flac", 30_000_000)])
         case "finished":
             _ = file("Boarding pass Vienna.pdf", 5)
             model.selection = Set(model.rows.filter { !$0.name.hasSuffix(".zip") }.map(\.id))

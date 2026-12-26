@@ -90,7 +90,12 @@ struct Row: Identifiable {
     }
 
     func connect(_ d: Device) {
-        Task { await d.connect(); settle(d) }
+        // Handles are only valid within one session, so folders opened before mean nothing now.
+        let storage = location?.device == d.id ? location?.storage : nil
+        back.removeAll { $0.device == d.id }
+        forward.removeAll { $0.device == d.id }
+        if location?.device == d.id { go(to: Location(device: d.id), remember: false) }
+        Task { await d.connect(); settle(d, preferring: storage) }
     }
 
     func disconnect(_ d: Device) {
@@ -101,9 +106,9 @@ struct Row: Identifiable {
     }
 
     /// Opens a storage as soon as the shown device has one.
-    private func settle(_ d: Device) {
+    private func settle(_ d: Device, preferring id: UInt32? = nil) {
         guard let l = location, l.device == d.id, d.state == .ready, d.storage(l.storage) == nil,
-              let s = d.storages.first(where: \.isWritable) ?? d.storages.first else { return }
+              let s = d.storage(id) ?? d.storages.first(where: \.isWritable) ?? d.storages.first else { return }
         go(to: Location(device: d.id, storage: s.id), remember: false)
     }
 
@@ -118,7 +123,10 @@ struct Row: Identifiable {
     var canGoUp: Bool { !(location?.folders.isEmpty ?? true) }
 
     /// Name of the open folder, or of the storage at its top level.
-    var placeName: String { location?.folders.last?.name ?? storage?.plainName ?? device?.name ?? "MacMTP" }
+    var placeName: String {
+        guard storage != nil else { return device?.name ?? "MacMTP" }
+        return location?.folders.last?.name ?? storage?.plainName ?? ""
+    }
 
     func go(to new: Location, remember: Bool = true) {
         guard new != location else { return }
@@ -213,7 +221,7 @@ struct Row: Identifiable {
     func send(_ urls: [URL]) {
         guard canSend, let device, let storage, let l = location, !urls.isEmpty else { return }
         showsTransfers = true
-        transfers.send(urls, to: storage, parent: l.folders.last?.handle, named: placeName, on: device) { [weak self] in
+        transfers.send(urls, to: storage, parent: l.folders.last?.handle, named: storage.installTypes == nil ? placeName : device.name, on: device) { [weak self] in
             if self?.location == l { self?.reload() }
         }
     }

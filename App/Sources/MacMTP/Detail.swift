@@ -35,10 +35,11 @@ private struct DeviceNotice: View {
             notice("Unlock \(device.name)", "lock.iphone",
                    "The device does not show any storage yet. Unlock it and allow file transfer. The files appear here on their own.")
         case .busy(let program):
-            notice("\(device.name) Is in Use by \(program)", "app.badge",
+            notice("\(program) Is Using \(device.name)", "app.badge",
                    "Only one program at a time can use the device. Quit \(program), and MacMTP connects on its own.")
         case .failed(let reason):
-            notice("Can’t Connect to \(device.name)", "exclamationmark.triangle", reason, button: "Try Again")
+            notice("Can’t Connect to \(device.name)", "exclamationmark.triangle",
+                   "\(reason) Reconnect the cable or restart the device’s MTP mode.", button: "Try Again")
         case .needsRestart(let reason):
             notice("Restart File Transfer on \(device.name)", "arrow.clockwise",
                    "\(reason) Turn the device’s MTP mode off and on again, or reconnect the cable.", button: "Try Again")
@@ -102,6 +103,13 @@ private struct Browser: View {
                 Text("Files sent here are installed on the device. Drag \(types.formatted(.list(type: .or))) files here, or choose them.")
             } actions: { sendButton("Choose Files…") }
         } else {
+            // The table stays in place the whole time, so the keyboard focus survives opening a folder.
+            FileTable().overlay { message }
+        }
+    }
+
+    @ViewBuilder private var message: some View {
+        Group {
             switch model.listing {
             case .loading: Loading()
             case .failed(let reason):
@@ -116,7 +124,7 @@ private struct Browser: View {
                 } actions: {
                     if storage.isWritable { sendButton("Send Files…") }
                 }
-            case .loaded: FileTable()
+            case .loaded: EmptyView()
             }
         }
     }
@@ -138,6 +146,7 @@ private struct Browser: View {
         }
         if model.unreadable > 0 { parts.append("\(model.unreadable) unreadable") }
         if model.hiddenCount > 0 { parts.append("\(model.hiddenCount) hidden") }
+        if !storage.isWritable { parts.append("read-only") }
         return parts.joined(separator: ", ")
     }
 }
@@ -162,6 +171,7 @@ private struct Loading: View {
 
 private struct FileTable: View {
     @Environment(AppModel.self) private var model
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         @Bindable var model = model
@@ -173,21 +183,30 @@ private struct FileTable: View {
                 }
                 .help(row.name)
             }
-            .width(min: 160, ideal: 300)
+            .width(min: 200, ideal: 280)
             TableColumn("Date Modified", value: \.modified) { row in
-                Text(row.item.modified?.formatted(date: .abbreviated, time: .shortened) ?? "--").foregroundStyle(.secondary)
+                // Like the Finder, a narrow column gives up the time before anything is cut off.
+                ViewThatFits(in: .horizontal) {
+                    Text(row.item.modified?.formatted(date: .abbreviated, time: .shortened) ?? "--")
+                    Text(row.item.modified?.formatted(date: .abbreviated, time: .omitted) ?? "--")
+                }
+                .lineLimit(1).foregroundStyle(.secondary)
             }
-            .width(min: 80, ideal: 150)
+            .width(min: 90, ideal: 156)
             TableColumn("Size", value: \.size) { row in
                 Text(row.item.isFolder ? "--" : row.item.size == .max ? "Over 4 GB" : formatted(UInt64(row.item.size)))
                     .monospacedDigit().foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
-            .width(min: 64, ideal: 80)
+            .width(min: 64, ideal: 76)
+            .alignment(.trailing)
             TableColumn("Kind", value: \.kind) { row in Text(row.kind).foregroundStyle(.secondary) }
-                .width(min: 70, ideal: 120)
+                .width(min: 60, ideal: 120)
         }
-        .tableStyle(.inset(alternatesRowBackgrounds: true))
+        .tableStyle(.inset)
+        .alternatingRowBackgrounds(model.rows.isEmpty ? .disabled : .enabled)
+        .focused($isFocused)
+        .defaultFocus($isFocused, true)
+        .accessibilityLabel("Files in \(model.placeName)")
         .contextMenu(forSelectionType: UInt32.self) { ids in
             if ids.isEmpty {
                 Button("Send Files…") { model.chooseFilesToSend() }.disabled(!model.canSend)
@@ -246,7 +265,7 @@ private struct DropFrame: View {
             .strokeBorder(hint.accepts ? Color.accentColor : Color.secondary, lineWidth: 3)
             .padding(4)
             .overlay(alignment: .bottom) {
-                Label(hint.text, systemImage: hint.accepts ? "tray.and.arrow.up" : "nosign")
+                Label(hint.text, systemImage: hint.accepts ? "arrow.up" : "nosign")
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(.regularMaterial, in: .capsule)
                     .padding(.bottom, 24)
