@@ -83,14 +83,14 @@ enum Screen {
             signal(s) { code in
                 // Only async-signal-safe calls in here.
                 tcsetattr(0, TCSANOW, &original)
-                _ = write(1, "\u{1B}[?25h\u{1B}[?1049l", 14)
+                _ = write(1, "\u{1B}[r\u{1B}[?25h\u{1B}[?1049l", 17)
                 _exit(128 + code)
             }
         }
     }
 
     static func leave() {
-        print("\u{1B}[?25h\u{1B}[?1049l", terminator: "")
+        print("\u{1B}[r\u{1B}[?25h\u{1B}[?1049l", terminator: "")
         fflush(stdout)
         tcsetattr(0, TCSADRAIN, &original)
     }
@@ -104,8 +104,46 @@ enum Screen {
         tcsetattr(0, TCSADRAIN, &t)
     }
 
-    static func draw(_ lines: [String]) {
-        print("\u{1B}[H" + lines.map { $0 + "\u{1B}[K" }.joined(separator: "\n") + "\u{1B}[J", terminator: "")
+    /// The logo, sized by the window alone so that it is the same on every screen.
+    private static var logo: [String] {
+        let (rows, cols) = size
+        guard cols >= bannerWidth, rows >= 22 else { return ["  " + Style.accent("macmtp")] }
+        // The last five lines are only the drips; small windows need that space for the list.
+        return rows >= 34 ? paintedBanner : Array(paintedBanner.prefix(5))
+    }
+
+    /// Everything above the content: logo and the current place.
+    static func header(_ path: [String]) -> [String] {
+        [""] + logo + ["", "  " + Style.bold(fit(path.joined(separator: " › "), size.cols - 4)), ""]
+    }
+
+    /// Draws a complete screen: header, content, and the key hints on the last line.
+    static func draw(_ path: [String], _ body: [String], hints: String = "") {
+        let head = header(path), room = max(0, size.rows - head.count - 1)
+        let content = body.prefix(room) + Array(repeating: "", count: max(0, room - body.count))
+        let lines = head + content + ["  " + Style.dim(fit(hints, size.cols - 4))]
+        draw(lines: lines)
+    }
+
+    static func draw(lines: [String]) {
+        // Line wrapping is off meanwhile, so a long line is cut instead of pushing the layout down.
+        print("\u{1B}[r\u{1B}[?7l\u{1B}[H" + lines.map { "\u{1B}[K" + $0 }.joined(separator: "\n") + "\u{1B}[?7h", terminator: "")
+        fflush(stdout)
+    }
+
+    /// Like `draw`, but `work` can print below `body`. Only that area scrolls; header and hints stay in place.
+    static func scrolling<T>(_ path: [String], _ body: [String], hints: String, _ work: () throws -> T) rethrows -> T {
+        draw(path, body, hints: hints)
+        let first = min(header(path).count + body.count + 1, max(1, size.rows - 2))
+        print("\u{1B}[\(first);\(max(first + 1, size.rows - 1))r\u{1B}[\(first);1H", terminator: "")
+        fflush(stdout)
+        defer { print("\u{1B}[r", terminator: ""); fflush(stdout) }
+        return try work()
+    }
+
+    /// Replaces the key hints without moving the cursor.
+    static func hints(_ text: String) {
+        print("\u{1B}7\u{1B}[\(size.rows);1H  " + Style.dim(fit(text, size.cols - 4)) + "\u{1B}[K\u{1B}8", terminator: "")
         fflush(stdout)
     }
 }

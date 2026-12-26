@@ -19,28 +19,23 @@ public struct Menu {
     // MARK: Drawing
 
     /// Shows a list and waits for a choice. `cursor` survives redraws; `note` is a message such as an error.
-    private func select(_ path: [String], _ rows: [Row], _ keys: [(Character, String)], logo: Bool = false,
+    private func select(_ path: [String], _ rows: [Row], _ keys: [(Character, String)],
                         empty: String = "", note: String? = nil, cursor: inout Int) throws -> Choice {
         let numbers = rows.compactMap(\.number).count
         var typed = ""
         while true {
             let (height, width) = Screen.size
-            var head: [String] = [""]
-            if logo, width >= bannerWidth, height >= banner.count + min(rows.count, 8) + 8 {
-                head += paintedBanner
-            } else {
-                head += ["  " + Style.accent("macmtp")]
-            }
-            let title = fit(path.joined(separator: " › "), width - 4)
-            head += ["", "  " + Style.bold(title), ""]
-            var foot = [""]
+            var foot: [String] = []
             if let note {
-                foot += note.components(separatedBy: "\n").map { "  " + Style.bad(fit($0, width - 4)) } + [""]
+                foot = [""] + note.components(separatedBy: "\n").map { "  " + Style.bad(fit($0, width - 4)) }
             }
-            let hints = (rows.isEmpty || width < 60 ? [] : ["↑↓ move", "⏎ open"]) + keys.map { "\($0.0 == " " ? "space" : String($0.0)) \($0.1)" }
-            foot += ["  " + Style.dim(fit(hints.joined(separator: "   "), width - 4))]
-
-            let space = max(3, height - head.count - foot.count - 1)
+            var hints = (rows.isEmpty ? [] : ["↑↓ move", "⏎ open"]) + keys.map { "\($0.0 == " " ? "space" : String($0.0)) \($0.1)" }
+            // Too narrow: give up the obvious hints first, then from the back, but always keep back and quit.
+            let fixed = keys.filter { "bq".contains($0.0) }.count
+            while hints.joined(separator: "   ").count > width - 4, hints.count > fixed {
+                hints.remove(at: hints[0].hasPrefix("↑") || hints[0].hasPrefix("⏎") ? 0 : hints.count - fixed - 1)
+            }
+            let space = max(3, height - Screen.header(path).count - foot.count - 2)
             cursor = min(max(cursor, 0), max(rows.count - 1, 0))
             // Scrolled lists give up two lines for the "more" markers.
             let shown = rows.count <= space ? rows.count : max(1, space - 2)
@@ -56,7 +51,7 @@ public struct Menu {
             }
             let below = rows.count - first - shown
             if rows.count > space { body.append(Style.dim(below > 0 ? "     ↓ \(below) more" : "")) }
-            Screen.draw(head + body + foot)
+            Screen.draw(path, body + foot, hints: hints.joined(separator: "   "))
 
             let key = try Keyboard.key()
             if case .char(let c) = key, c.isNumber {
@@ -88,15 +83,11 @@ public struct Menu {
 
     // MARK: Screens
 
-    /// Intro screen; any key skips it.
+    /// Intro with the whole logo, in the same place as on every other screen; any key skips it.
     private func splash() {
         let (height, width) = Screen.size
         guard width >= bannerWidth, height >= banner.count + 4 else { return }
-        let top = Array(repeating: "", count: max(1, (height - banner.count - 3) / 2))
-        let left = String(repeating: " ", count: (width - bannerWidth) / 2)
-        let line = "transfer files to and from MTP devices"
-        let center = String(repeating: " ", count: (width - line.count) / 2)
-        Screen.draw(top + paintedBanner.map { left + $0 } + ["", center + Style.dim(line)])
+        Screen.draw(lines: [""] + paintedBanner + ["", "  " + Style.bold("Transfer files to and from MTP devices")])
         Keyboard.waitBriefly(milliseconds: 1200)
     }
 
@@ -105,13 +96,13 @@ public struct Menu {
         defer { Screen.leave() }
         splash()
         var autoSelect = true // with a single device, skip the first question once
-        var note: String?, cursor = 0, splashing = true
+        var note: String?, cursor = 0
         while true {
             let found = devices()
             var index = 0
             if !(found.count == 1 && autoSelect) {
                 let rows = found.enumerated().map { Row(text: $1.name, number: $0 + 1) }
-                guard case .open(let i) = try select(["Choose a device"], rows, [("r", "refresh"), ("q", "quit")], logo: true,
+                guard case .open(let i) = try select(["Choose a device"], rows, [("r", "refresh"), ("q", "quit")],
                                                      empty: "\(MTPError.notFound)", note: note, cursor: &cursor)
                 else { note = nil; continue }
                 index = i
@@ -119,8 +110,7 @@ public struct Menu {
             autoSelect = false
             note = nil
             do {
-                if !splashing { Screen.draw(["", "  Connecting to \(found[index].name) …"]) }
-                splashing = false
+                Screen.draw([found[index].name], ["  Connecting …"])
                 let s = try found[index].open()
                 defer { s.close() }
                 try chooseStorage(s, s.deviceName.isEmpty ? found[index].name : s.deviceName)
@@ -141,7 +131,7 @@ public struct Menu {
                 }
                 return Row(text: st.plainName, detail: detail, number: n + 1)
             }
-            guard case .open(let i) = try select([name], rows, [("b", "back"), ("q", "quit")], logo: true,
+            guard case .open(let i) = try select([name], rows, [("b", "back"), ("q", "quit")],
                                                  empty: "This device has no storage. Is it unlocked?", cursor: &cursor) else { return }
             try browse(s, name, all[i])
         }
@@ -156,7 +146,7 @@ public struct Menu {
                 cached = ([], 0)
                 marked = []
                 if storage.installTypes == nil {
-                    Screen.draw(["", "  Loading \(title.last!) …"])
+                    Screen.draw(title, ["  Loading …"])
                     do { cached = try s.list(storage, parent: path.last?.item.handle) } catch let e as MTPError {
                         guard case .response = e else { throw e }
                         note = text(e)
@@ -174,11 +164,11 @@ public struct Menu {
             }
             var keys: [(Character, String)] = []
             if storage.isWritable {
-                if FilePicker.isAvailable { keys.append(("s", "send files")) }
-                keys.append(("d", "drag files in"))
+                if FilePicker.isAvailable { keys.append(("s", "send")) }
+                keys.append(("d", "drag in"))
             }
             if !visible.isEmpty { keys += [("g", marked.isEmpty ? "get" : "get \(marked.count) marked"), (" ", "mark")] }
-            if hidden > 0 || showHidden { keys.append(("h", showHidden ? "hide dotfiles" : "show \(hidden) hidden")) }
+            if hidden > 0 || showHidden { keys.append(("h", showHidden ? "hide dotfiles" : "\(hidden) hidden")) }
             keys += [("b", "back"), ("q", "quit")]
             let empty = storage.installTypes == nil ? "This folder is empty." : "Files sent here are installed on the device."
             let warning = list.unreadable > 0 ? "\(list.unreadable) \(list.unreadable == 1 ? "entry" : "entries") could not be read." : nil
@@ -216,43 +206,43 @@ public struct Menu {
     }
 
     private func send(_ s: MTPSession, _ storage: Storage, _ parent: UInt32?, _ title: [String], _ useWindow: Bool) throws {
-        let place = title.joined(separator: " › ")
-        let head = ["", "  " + Style.bold("Send to \(place)"), ""]
+        let path = title + ["Send"]
         let files: [URL]
         if useWindow {
-            Screen.draw(head + ["  Choose files in the window that just opened."])
-            files = FilePicker.pick(types: storage.installTypes, destination: place)
+            Screen.draw(path, ["  Choose files in the window that just opened."])
+            files = FilePicker.pick(types: storage.installTypes, destination: title.joined(separator: " › "))
         } else {
-            Screen.draw(head + ["  Drag files into this window, then press Enter (Esc = cancel).", "", ""])
-            files = try fileURLs(splitPaths(try Keyboard.line() ?? ""))
+            files = try Screen.scrolling(path, ["  Drag files in here, then press Enter.", ""], hints: "⏎ send   esc cancel") {
+                try fileURLs(splitPaths(try Keyboard.line() ?? ""))
+            }
         }
         guard !files.isEmpty else { return }
         // Ask again for the free space: it changes with every transfer.
         guard let now = try s.storages().first(where: { $0.id == storage.id }) else { throw MTPError.usage("The storage is gone.") }
-        try showTransfer(head) { _ = try transfer(files, over: s, to: now, parent: parent) }
+        try showTransfer(path, []) { _ = try transfer(files, over: s, to: now, parent: parent) }
     }
 
     private func get(_ s: MTPSession, _ storage: Storage, _ items: [Item], _ title: [String]) throws -> Bool {
-        let what = items.count == 1 ? items[0].name : "\(items.count) items"
-        let head = ["", "  " + Style.bold("Get \(what) from \(title.joined(separator: " › "))"), ""]
+        let path = title + ["Get \(items.count == 1 ? items[0].name : "\(items.count) items")"]
         var target = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
         if FilePicker.isAvailable {
-            Screen.draw(head + ["  Choose a folder in the window that just opened."])
+            Screen.draw(path, ["  Choose a folder in the window that just opened."])
             target = FilePicker.pickFolder()
         }
         guard let target else { return false }
-        try showTransfer(head + ["  Saving to \(target.path)"]) { _ = try download(items, over: s, from: storage, into: target) }
+        try showTransfer(path, ["  Saving to \(target.path)", ""]) { _ = try download(items, over: s, from: storage, into: target) }
         return true
     }
 
-    private func showTransfer(_ head: [String], _ work: () throws -> Void) throws {
-        Screen.draw(head + ["  " + Style.dim("Keep the device connected. Ctrl-C stops the transfer."), "", ""])
-        Screen.setKeys(signals: true)
-        defer { Screen.setKeys(signals: false) }
-        try work()
-        Screen.setKeys(signals: false)
-        Keyboard.discardInput()
-        print("\n  " + Style.dim("Press any key to continue."))
-        _ = try Keyboard.key()
+    private func showTransfer(_ path: [String], _ body: [String], _ work: () throws -> Void) throws {
+        try Screen.scrolling(path, body, hints: "Keep the device connected.   ctrl-c stop") {
+            Screen.setKeys(signals: true)
+            defer { Screen.setKeys(signals: false) }
+            try work()
+            Screen.setKeys(signals: false)
+            Keyboard.discardInput()
+            Screen.hints("any key continue")
+            _ = try Keyboard.key()
+        }
     }
 }
