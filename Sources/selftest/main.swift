@@ -16,6 +16,11 @@ if CommandLine.arguments.dropFirst().first == "picker" {
     let picked = FilePicker.pick(types: ["nsz"], destination: "Test")
     check(seen, "file window opens")
     check(picked.isEmpty, "cancelling selects nothing")
+    // A transfer blocks the main thread right after this, so the window has to be gone already.
+    Thread.sleep(forTimeInterval: 0.5)
+    let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+    let mine = windows.filter { ($0[kCGWindowOwnerPID as String] as? Int32) == getpid() }
+    check(!windows.isEmpty && mine.isEmpty, "file window is gone before the transfer starts")
     exit(0)
 }
 
