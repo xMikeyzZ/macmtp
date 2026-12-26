@@ -7,6 +7,7 @@ public enum MTPError: Error, CustomStringConvertible {
     case proto(String)
     case response(op: UInt16, code: UInt16)
     case usage(String)
+    case interrupted
 
     public var description: String {
         switch self {
@@ -27,6 +28,7 @@ public enum MTPError: Error, CustomStringConvertible {
             return "The device reported: \(names[code] ?? "unknown error") "
                 + String(format: "(operation 0x%04X, code 0x%04X)", op, code)
         case .usage(let m): return m
+        case .interrupted: return "The transfer was stopped. Restart the device's MTP mode before trying again."
         }
     }
 }

@@ -44,6 +44,7 @@ check(st.map(\.name) == ["1: SD Card", "3: Nand SYSTEM", "5: SD Card install"], 
 check(st.map(\.isWritable) == [true, false, true] && st.map({ $0.installTypes != nil }) == [false, false, true], "DBI system partition is protected")
 let l = try s.list(st[0])
 check(l.items.map(\.name) == ["switch", "übung.txt"] && l.unreadable == 1, "listing survives a broken entry")
+check(l.items[1].modified == Date(timeIntervalSince1970: 1_798_137_000) && l.items[0].modified == nil, "modification date, if there is one")
 check(try s.folder(st[0], path: "Switch") == 11, "find folder")
 
 let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -99,7 +100,28 @@ for (n, modern) in [(four + 100, true), (four + 500, false), (four - 12, true)] 
     check(received == n, "receive \(n) bytes, modern: \(modern)")
 }
 
-fake.quirks = .standard
-let other = try s.storages()
+// Two files with the same name from different folders: the second one must not replace the first.
+let twin = dir.appendingPathComponent("twin")
+try FileManager.default.createDirectory(at: twin, withIntermediateDirectories: true)
+try Data("1".utf8).write(to: dir.appendingPathComponent("same.txt"))
+try Data("22".utf8).write(to: twin.appendingPathComponent("SAME.txt"))
+let pair = [dir.appendingPathComponent("same.txt"), twin.appendingPathComponent("SAME.txt")]
+check(try transfer(pair, over: s, to: st[0], parent: nil) == 1, "second file with the same name is skipped")
+check(fake.received["same.txt"]?.count == 1 && fake.received["SAME.txt"] == nil, "only the first one is sent")
+check(s.isInSync, "session is usable after refusals and skipped files")
+
+// Stopping in the middle of a file.
+fake.content = Data(count: 3 << 19)
+do {
+    try s.receive(file10, progress: { done, _ in if done > 0 { s.interrupt() } }) { _ in }
+    check(false, "receiving can be stopped")
+} catch MTPError.interrupted { check(!s.isInSync, "receiving can be stopped") }
+do { _ = try s.storages(); check(false, "stopped session refuses to go on") }
+catch MTPError.interrupted { check(true, "stopped session refuses to go on") }
+
+let standard = FakeDevice()
+standard.quirks = .standard
+let s2 = try MTPSession(standard)
+let other = try s2.storages()
 check(other.allSatisfy { $0.isWritable && $0.installTypes == nil }, "standard devices have no special rules")
 print("All passed.")

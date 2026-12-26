@@ -1,4 +1,5 @@
 import AppKit
+import Brand
 
 enum Style: String {
     /// Blue means "selected" or "in progress", green "done", red "failed"; everything else stays in the terminal's own color.

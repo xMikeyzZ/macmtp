@@ -1,12 +1,6 @@
 import Foundation
 import MTPKit
 
-public func size(_ n: UInt64) -> String {
-    var v = Double(n), i = 0
-    while v >= 1000, i < 4 { v /= 1000; i += 1 }
-    return String(format: i == 0 ? "%.0f %@" : "%.1f %@", v, ["bytes", "KB", "MB", "GB", "TB"][i])
-}
-
 public func fileURLs(_ paths: [String]) throws -> [URL] {
     try paths.map {
         var dir: ObjCBool = false
@@ -77,71 +71,14 @@ private func queue(_ names: [String], done verb: String, work: (Int, @escaping (
 
 /// Copies files to the device.
 public func transfer(_ files: [URL], over s: MTPSession, to storage: Storage, parent: UInt32?) throws -> Int {
-    guard storage.isWritable else { throw MTPError.usage("'\(storage.name)' is read-only or protected.") }
-    var existing: Set<String> = []
-    if let types = storage.installTypes {
-        if let bad = files.first(where: { !types.contains($0.pathExtension.lowercased()) }) {
-            throw MTPError.usage("Cannot be installed: \(bad.lastPathComponent) (only \(types.joined(separator: ", ")))")
-        }
-    } else {
-        existing = Set(try s.list(storage, parent: parent).items.map { $0.name.lowercased() })
-        let total = try files.reduce(UInt64(0)) { $0 + UInt64(try $1.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) }
-        guard total <= storage.free else { throw MTPError.usage("Not enough space: \(size(total)) needed, \(size(storage.free)) free.") }
-    }
-    return try queue(files.map(\.lastPathComponent), done: "sent") { n, progress in
-        let name = files[n].lastPathComponent.precomposedStringWithCanonicalMapping.lowercased()
-        if existing.contains(name) { return false }
-        try s.send(file: files[n], to: storage, parent: parent) { progress($0, $1) }
-        return true
-    }
-}
-
-/// Names come from the device, so they must not be able to point outside the target folder.
-public func safeName(_ name: String) -> String {
-    let clean = String(name.map { $0 == "/" || $0 == "\0" ? "_" : $0 })
-    return ["", ".", ".."].contains(clean) ? "_" : clean
+    let job = try SendJob(files, over: s, to: storage, parent: parent)
+    return try queue(job.files.map(\.name), done: "sent") { try job.copy($0, over: s, progress: $1) }
 }
 
 /// Copies files and whole folders from the device into `target`. Existing files are never overwritten.
 public func download(_ items: [Item], over s: MTPSession, from storage: Storage, into target: URL) throws -> Int {
-    let fm = FileManager.default
-    var isDir: ObjCBool = false
-    guard fm.fileExists(atPath: target.path, isDirectory: &isDir), isDir.boolValue else {
-        throw MTPError.usage("Not a folder on this Mac: \(target.path)")
-    }
-    var jobs: [(item: Item, name: String)] = [], unreadable = 0
-    func collect(_ items: [Item], _ prefix: String, _ depth: Int) throws {
-        guard depth < 32 else { throw MTPError.usage("Folders are nested too deeply.") }
-        for i in items {
-            let path = prefix + safeName(i.name)
-            guard i.isFolder else { jobs.append((i, path)); continue }
-            try fm.createDirectory(at: target.appendingPathComponent(path), withIntermediateDirectories: true)
-            let list = try s.list(storage, parent: i.handle)
-            unreadable += list.unreadable
-            try collect(list.items, path + "/", depth + 1)
-        }
-    }
-    if items.contains(where: \.isFolder) { print("  Reading folders …") }
-    try collect(items, "", 0)
-
-    let needed = jobs.reduce(UInt64(0)) { $0 + UInt64($1.item.size) }
-    if let free = try target.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage,
-       free > 0, needed > UInt64(free) {
-        throw MTPError.usage("Not enough space on this Mac: \(size(needed)) needed, \(size(UInt64(free))) free.")
-    }
-    let failed = try queue(jobs.map(\.name), done: "saved") { n, progress in
-        let final = target.appendingPathComponent(jobs[n].name)
-        guard !fm.fileExists(atPath: final.path) else { return false }
-        // Write under a temporary name so that a broken transfer never looks like a finished file.
-        let part = final.deletingLastPathComponent().appendingPathComponent(".macmtp-\(UUID().uuidString).part")
-        guard fm.createFile(atPath: part.path, contents: nil) else { throw MTPError.usage("Cannot write to \(target.path)") }
-        defer { try? fm.removeItem(at: part) }
-        let out = try FileHandle(forWritingTo: part)
-        defer { try? out.close() }
-        try s.receive(jobs[n].item, progress: progress) { try out.write(contentsOf: $0) }
-        try fm.moveItem(at: part, to: final)
-        return true
-    }
-    if unreadable > 0 { print("  \(unreadable) entries on the device could not be read.") }
-    return failed + unreadable
+    let job = try GetJob(items, over: s, from: storage, into: target, reading: { print("  Reading folders …") })
+    let failed = try queue(job.files.map(\.name), done: "saved") { try job.copy($0, over: s, progress: $1) }
+    if job.unreadable > 0 { print("  \(job.unreadable) entries on the device could not be read.") }
+    return failed + job.unreadable
 }

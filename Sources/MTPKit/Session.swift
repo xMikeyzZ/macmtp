@@ -23,8 +23,23 @@ public struct Item {
     public let name: String
     public let size: UInt32
     public let isFolder: Bool
-    public init(handle: UInt32, name: String, size: UInt32, isFolder: Bool) {
-        self.handle = handle; self.name = name; self.size = size; self.isFolder = isFolder
+    /// Not every device reports it.
+    public let modified: Date?
+    public init(handle: UInt32, name: String, size: UInt32, isFolder: Bool, modified: Date? = nil) {
+        self.handle = handle; self.name = name; self.size = size; self.isFolder = isFolder; self.modified = modified
+    }
+
+    /// Parses "20261224T183000", optionally followed by tenths, "Z" or an offset like "+0100".
+    static func date(_ s: String) -> Date? {
+        guard s.count >= 15 else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyyMMdd'T'HHmmss"
+        var rest = s.dropFirst(15)
+        if rest.first == "." { rest = rest.dropFirst().drop { $0.isNumber } }
+        if rest == "Z" { f.timeZone = TimeZone(secondsFromGMT: 0) }
+        if rest.count == 5, let n = Int(rest) { f.timeZone = TimeZone(secondsFromGMT: (n / 100 * 60 + n % 100) * 60) }
+        return f.date(from: String(s.prefix(15)))
     }
 }
 
@@ -46,6 +61,11 @@ public final class MTPSession {
     private var pending = Data()
     private var operations: Set<UInt16> = []
     public private(set) var deviceName = ""
+    /// False while an operation is unfinished. If it is still false after an error, the device and the Mac no longer
+    /// agree on where they are: only `close()` makes sense then, and the device's MTP mode has to be restarted.
+    public private(set) var isInSync = true
+    private let lock = NSLock()
+    private var stopped = false
 
     public init(_ transport: Transport) throws {
         t = transport
@@ -65,9 +85,27 @@ public final class MTPSession {
     }
 
     public func close() {
-        _ = try? run(Op.close)
+        if isInSync { _ = try? run(Op.close) }
         t.close()
     }
+
+    /// Breaks off whatever is running; it then throws `MTPError.interrupted`. This is the only method that may be
+    /// called from another thread. The session can't be used afterwards.
+    public func interrupt() {
+        lock.lock(); stopped = true; lock.unlock()
+        t.abort()
+    }
+
+    private func io<T>(_ work: () throws -> T) throws -> T {
+        func check() throws {
+            lock.lock(); defer { lock.unlock() }
+            if stopped { throw MTPError.interrupted }
+        }
+        try check()
+        do { return try work() } catch { try check(); throw error }
+    }
+    private func write(_ d: Data, timeout: TimeInterval) throws { try io { try t.write(d, timeout: timeout) } }
+    private func read(max: Int, timeout: TimeInterval) throws -> Data { try io { try t.read(max: max, timeout: timeout) } }
 
     // MARK: Containers
 
@@ -75,14 +113,14 @@ public final class MTPSession {
         var w = Writer()
         w.u32(UInt32(12 + payload.count)); w.u16(type); w.u16(op); w.u32(tx)
         w.data.append(payload)
-        try t.write(w.data, timeout: 30)
-        if w.data.count % t.maxPacketSize == 0 { try t.write(Data(), timeout: 30) }
+        try write(w.data, timeout: 30)
+        if w.data.count % t.maxPacketSize == 0 { try write(Data(), timeout: 30) }
     }
 
     private func readContainer(timeout: TimeInterval) throws -> (type: UInt16, code: UInt16, tx: UInt32, body: Data) {
         var empty = 0
         func more() throws {
-            let d = try t.read(max: 1 << 19, timeout: timeout)
+            let d = try read(max: 1 << 19, timeout: timeout)
             empty = d.isEmpty ? empty + 1 : 0
             guard empty < 4 else { throw MTPError.proto("only empty packets") }
             pending.append(d)
@@ -104,6 +142,7 @@ public final class MTPSession {
             guard c.tx == tx else { continue } // leftover from an interrupted transfer
             if c.type == 2 { data = c.body; continue }
             guard c.type == 3 else { throw MTPError.proto("packet type \(c.type)") }
+            isInSync = true
             guard accept.contains(c.code) else { throw MTPError.response(op: op, code: c.code) }
             var r = Reader(c.body)
             return (data, try (0..<c.body.count / 4).map { _ in try r.u32() })
@@ -111,6 +150,7 @@ public final class MTPSession {
     }
 
     private func command(_ op: UInt16, _ params: [UInt32]) throws -> UInt32 {
+        isInSync = false
         let tx = transaction
         transaction += 1
         var w = Writer()
@@ -155,7 +195,10 @@ public final class MTPSession {
                 _ = try i.u16()
                 for _ in 0..<7 { _ = try i.u32() } // thumbnail and image fields, parent
                 _ = try i.u16(); _ = try i.u32(); _ = try i.u32()
-                items.append(Item(handle: h, name: try i.string(), size: size, isFolder: format == 0x3001))
+                let name = try i.string()
+                _ = try? i.string() // capture date
+                items.append(Item(handle: h, name: name, size: size, isFolder: format == 0x3001,
+                                  modified: (try? i.string()).flatMap(Item.date)))
             } catch MTPError.response { unreadable += 1 } catch MTPError.proto { unreadable += 1 }
         }
         items.sort { ($0.isFolder ? 0 : 1, $0.name.lowercased()) < ($1.isFolder ? 0 : 1, $1.name.lowercased()) }
@@ -187,12 +230,12 @@ public final class MTPSession {
         }
         let tx = try command(Op.getObject, [item.handle])
         let block = 1 << 19
-        while pending.count < 12 { pending.append(try t.read(max: block, timeout: 60)) }
+        while pending.count < 12 { pending.append(try read(max: block, timeout: 60)) }
         var r = Reader(pending.prefix(12))
         let length = try r.u32(), type = try r.u16(), code = try r.u16(), id = try r.u32()
         guard id == tx else { throw MTPError.proto("transaction \(id) instead of \(tx)") }
         guard type == 2 else {
-            if type == 3, code != Self.ok { pending = Data(); throw MTPError.response(op: Op.getObject, code: code) }
+            if type == 3, code != Self.ok { pending = Data(); isInSync = true; throw MTPError.response(op: Op.getObject, code: code) }
             throw MTPError.proto("packet type \(type)")
         }
         guard length >= 12 else { throw MTPError.proto("invalid packet length \(length)") }
@@ -218,7 +261,7 @@ public final class MTPSession {
                 if total == nil { break } // without a size, a short packet marks the end
                 throw MTPError.usb("transfer ended after \(done) bytes")
             }
-            pending = try autoreleasepool { try t.read(max: block, timeout: 60) }
+            pending = try autoreleasepool { try read(max: block, timeout: 60) }
             ended = pending.count < block && (total == nil || pending.isEmpty)
         }
         _ = try finish(Op.getObject, tx)
@@ -270,13 +313,13 @@ public final class MTPSession {
                     block.append(d)
                     sent += UInt64(d.count)
                 }
-                try t.write(block, timeout: 300)
+                try write(block, timeout: 300)
             }
             progress(sent, size)
             block = Data()
             if sent == size { break }
         }
-        if total % UInt64(t.maxPacketSize) == 0 { try t.write(Data(), timeout: 60) }
+        if total % UInt64(t.maxPacketSize) == 0 { try write(Data(), timeout: 60) }
         // Installing can keep going after the last byte arrived.
         _ = try finish(Op.sendObject, tx, timeout: 900)
     }
