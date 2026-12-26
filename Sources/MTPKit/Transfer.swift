@@ -62,10 +62,8 @@ public final class GetJob: TransferJob {
     public let unreadable: Int
     private let items: [Item], target: URL
 
-    /// Creates the folders and checks the free space. `reading` is called once if folders have to be read first,
-    /// `check` before each of them; it can throw to stop.
-    public init(_ items: [Item], over s: MTPSession, from storage: Storage, into target: URL,
-                check: () throws -> Void = {}, reading: () -> Void = {}) throws {
+    /// Creates the folders and checks the free space. `reading` is called once if folders have to be read first.
+    public init(_ items: [Item], over s: MTPSession, from storage: Storage, into target: URL, reading: () -> Void = {}) throws {
         let fm = FileManager.default
         var isDir: ObjCBool = false
         guard fm.fileExists(atPath: target.path, isDirectory: &isDir), isDir.boolValue else {
@@ -77,7 +75,6 @@ public final class GetJob: TransferJob {
             for i in items {
                 let path = prefix + safeName(i.name)
                 guard i.isFolder else { found.append((i, path)); continue }
-                try check()
                 try fm.createDirectory(at: target.appendingPathComponent(path), withIntermediateDirectories: true)
                 let list = try s.list(storage, parent: i.handle)
                 unreadable += list.unreadable
