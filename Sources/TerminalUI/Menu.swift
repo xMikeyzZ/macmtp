@@ -8,7 +8,7 @@ public struct Menu {
         let open: () throws -> MTPSession
         public init(name: String, open: @escaping () throws -> MTPSession) { self.name = name; self.open = open }
     }
-    private struct Row { var text: String, detail = "", number: Int?, marked = false }
+    private struct Row { var text: String, details: [String] = [], number: Int?, marked = false }
     private enum Choice { case open(Int), key(Character) }
 
     let devices: () -> [Device]
@@ -29,31 +29,38 @@ public struct Menu {
             if let note {
                 foot = [""] + note.components(separatedBy: "\n").map { "  " + Style.bad(fit($0, width - 4)) }
             }
-            var hints = (rows.isEmpty ? [] : ["↑↓ move", "⏎ open"]) + keys.map { "\($0.0 == " " ? "space" : String($0.0)) \($0.1)" }
+            var hints = (rows.isEmpty ? [] : [Hint("↑↓", "move"), Hint("⏎", "open")])
+                + keys.map { Hint($0.0 == " " ? "space" : String($0.0), $0.1) }
             // Too narrow: give up the obvious hints first, then from the back, but always keep back and quit.
             let fixed = keys.filter { "bq".contains($0.0) }.count
-            while hints.joined(separator: "   ").count > width - 4, hints.count > fixed {
-                hints.remove(at: hints[0].hasPrefix("↑") || hints[0].hasPrefix("⏎") ? 0 : hints.count - fixed - 1)
+            while hints.reduce(-3, { $0 + $1.width + 3 }) > width - 4, hints.count > fixed {
+                hints.remove(at: ["↑↓", "⏎"].contains(hints[0].key) ? 0 : hints.count - fixed - 1)
             }
-            let space = max(3, height - Screen.header(path).count - foot.count - 2)
+            let space = max(3, height - Screen.header(path).count - foot.count - 1)
             cursor = min(max(cursor, 0), max(rows.count - 1, 0))
             // Scrolled lists give up two lines for the "more" markers.
             let shown = rows.count <= space ? rows.count : max(1, space - 2)
             let first = min(max(0, cursor - shown / 2), rows.count - shown)
             var body: [String] = rows.isEmpty ? ["  " + Style.dim(empty)] : []
             if rows.count > space { body.append(Style.dim(first > 0 ? "     ↑ \(first) more" : "")) }
+            // Details come from longest to shortest. All rows use the same one, and names are never cut for them.
+            let levels = rows.map(\.details.count).max() ?? 0
+            let level = (0..<levels).first { l in
+                rows.allSatisfy { !$0.details.indices.contains(l) || $0.text.count + 2 + $0.details[l].count <= width - 9 }
+            } ?? levels
             for i in first..<(first + shown) {
                 let r = rows[i]
                 let n = r.number.map { String(format: "%3d  ", $0) } ?? "     "
-                let detail = width >= 50 ? r.detail : ""
+                let detail = r.details.indices.contains(level) ? r.details[level] : ""
                 let line = (r.marked ? "•" : " ") + n + pad(r.text, max(8, width - 9 - detail.count)) + detail + " "
-                body.append(i == cursor ? Style.inverse(line) : r.marked ? Style.accent(line) : r.number == nil ? Style.dim(line) : line)
+                body.append(i == cursor ? Style.selected(line) : r.marked ? Style.accent(line) : line)
             }
             let below = rows.count - first - shown
             if rows.count > space { body.append(Style.dim(below > 0 ? "     ↓ \(below) more" : "")) }
-            Screen.draw(path, body + foot, hints: hints.joined(separator: "   "))
+            Screen.draw(path, body + foot, hints: hints)
 
-            let key = try Keyboard.key()
+            let key = try Keyboard.key(drawnFor: (height, width))
+            if key == .resized { continue }
             if case .char(let c) = key, c.isNumber {
                 typed = String((typed + String(c)).suffix(6))
                 func row(_ s: String) -> Int? { Int(s).flatMap { n in rows.firstIndex { $0.number == n } } }
@@ -76,25 +83,17 @@ public struct Menu {
                 guard keys.contains(where: { $0.0 == l }) else { continue }
                 if l == "q" { throw Quit() }
                 return .key(l)
-            case .other: break
+            case .other, .resized: break
             }
         }
     }
 
     // MARK: Screens
 
-    /// Intro with the whole logo, in the same place as on every other screen; any key skips it.
-    private func splash() {
-        let (height, width) = Screen.size
-        guard width >= bannerWidth, height >= banner.count + 4 else { return }
-        Screen.draw(lines: [""] + paintedBanner + ["", "  " + Style.bold("Transfer files to and from MTP devices")])
-        Keyboard.waitBriefly(milliseconds: 1200)
-    }
-
     public func run() throws {
         Screen.enter()
         defer { Screen.leave() }
-        splash()
+        Screen.reveal()
         var autoSelect = true // with a single device, skip the first question once
         var note: String?, cursor = 0
         while true {
@@ -123,13 +122,16 @@ public struct Menu {
         while true {
             let all = try s.storages()
             let rows = all.enumerated().map { n, st -> Row in
-                var detail = st.isWritable ? "" : "read-only   "
-                if st.capacity > 0 {
-                    let used = 1 - Double(min(st.free, st.capacity)) / Double(st.capacity)
-                    let free = size(st.free)
-                    detail += bar(used, 12) + String(repeating: " ", count: max(1, 11 - free.count)) + free + " free"
-                }
-                return Row(text: st.plainName, detail: detail, number: n + 1)
+                let lock = st.isWritable ? "" : "read-only"
+                guard st.capacity > 0 else { return Row(text: st.plainName, details: [lock, lock, lock], number: n + 1) }
+                let used = 1 - Double(min(st.free, st.capacity)) / Double(st.capacity)
+                let free = size(st.free) + " free"
+                let column = String(repeating: " ", count: max(1, 16 - free.count)) + free
+                return Row(text: st.plainName, details: [
+                    (lock.isEmpty ? "" : lock + "   ") + bar(used, 12) + column,
+                    lock + column,
+                    lock.isEmpty ? free : lock,
+                ], number: n + 1)
             }
             guard case .open(let i) = try select([name], rows, [("b", "back"), ("q", "quit")],
                                                  empty: "This device has no storage. Is it unlocked?", cursor: &cursor) else { return }
@@ -160,7 +162,7 @@ public struct Menu {
             let rows = visible.map { i -> Row in
                 if i.isFolder { n += 1 }
                 let detail = i.isFolder ? "" : i.size == .max ? "over 4 GB" : size(UInt64(i.size))
-                return Row(text: i.isFolder ? i.name + "/" : i.name, detail: detail, number: i.isFolder ? n : nil, marked: marked.contains(i.handle))
+                return Row(text: i.isFolder ? i.name + "/" : i.name, details: [detail], number: i.isFolder ? n : nil, marked: marked.contains(i.handle))
             }
             var keys: [(Character, String)] = []
             if storage.isWritable {
@@ -212,7 +214,7 @@ public struct Menu {
             Screen.draw(path, ["  Choose files in the window that just opened."])
             files = FilePicker.pick(types: storage.installTypes, destination: title.joined(separator: " › "))
         } else {
-            files = try Screen.scrolling(path, ["  Drag files in here, then press Enter.", ""], hints: "⏎ send   esc cancel") {
+            files = try Screen.scrolling(path, ["  Drag files in here, then press Enter.", ""], hints: [Hint("⏎", "send"), Hint("esc", "cancel")]) {
                 try fileURLs(splitPaths(try Keyboard.line() ?? ""))
             }
         }
@@ -230,18 +232,18 @@ public struct Menu {
             target = FilePicker.pickFolder()
         }
         guard let target else { return false }
-        try showTransfer(path, ["  Saving to \(target.path)", ""]) { _ = try download(items, over: s, from: storage, into: target) }
+        try showTransfer(path, ["  Saving to \(target.path)"]) { _ = try download(items, over: s, from: storage, into: target) }
         return true
     }
 
     private func showTransfer(_ path: [String], _ body: [String], _ work: () throws -> Void) throws {
-        try Screen.scrolling(path, body, hints: "Keep the device connected.   ctrl-c stop") {
+        try Screen.scrolling(path, body + ["  Keep the device connected.", ""], hints: [Hint("ctrl-c", "stop")]) {
             Screen.setKeys(signals: true)
             defer { Screen.setKeys(signals: false) }
             try work()
             Screen.setKeys(signals: false)
             Keyboard.discardInput()
-            Screen.hints("any key continue")
+            Screen.hints([Hint("any key", "continue")])
             _ = try Keyboard.key()
         }
     }

@@ -22,7 +22,7 @@ public func label(_ i: Item) -> String {
 
 /// Handles files one after another with a progress bar and returns how many did not make it.
 /// `work` returns false for a file that already exists. Throws if the connection breaks.
-private func queue(_ names: [String], work: (Int, @escaping (UInt64, UInt64?) -> Void) throws -> Bool) throws -> Int {
+private func queue(_ names: [String], done verb: String, work: (Int, @escaping (UInt64, UInt64?) -> Void) throws -> Bool) throws -> Int {
     let live = isatty(1) == 1
     let width = Screen.size.cols
     var failed: [String] = []
@@ -67,9 +67,9 @@ private func queue(_ names: [String], work: (Int, @escaping (UInt64, UInt64?) ->
             failed.append(name)
         }
     }
-    print("\n  \(names.count - failed.count) of \(names.count) files transferred.")
+    print("\n  \(names.count - failed.count) of \(names.count) files \(verb).")
     if names.count > 1, !failed.isEmpty {
-        print("  Not transferred:")
+        print("  Not \(verb):")
         for name in failed { print("    " + Style.bad(name)) }
     }
     return failed.count
@@ -88,7 +88,7 @@ public func transfer(_ files: [URL], over s: MTPSession, to storage: Storage, pa
         let total = try files.reduce(UInt64(0)) { $0 + UInt64(try $1.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) }
         guard total <= storage.free else { throw MTPError.usage("Not enough space: \(size(total)) needed, \(size(storage.free)) free.") }
     }
-    return try queue(files.map(\.lastPathComponent)) { n, progress in
+    return try queue(files.map(\.lastPathComponent), done: "sent") { n, progress in
         let name = files[n].lastPathComponent.precomposedStringWithCanonicalMapping.lowercased()
         if existing.contains(name) { return false }
         try s.send(file: files[n], to: storage, parent: parent) { progress($0, $1) }
@@ -129,7 +129,7 @@ public func download(_ items: [Item], over s: MTPSession, from storage: Storage,
        free > 0, needed > UInt64(free) {
         throw MTPError.usage("Not enough space on this Mac: \(size(needed)) needed, \(size(UInt64(free))) free.")
     }
-    let failed = try queue(jobs.map(\.name)) { n, progress in
+    let failed = try queue(jobs.map(\.name), done: "saved") { n, progress in
         let final = target.appendingPathComponent(jobs[n].name)
         guard !fm.fileExists(atPath: final.path) else { return false }
         // Write under a temporary name so that a broken transfer never looks like a finished file.

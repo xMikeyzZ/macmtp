@@ -1,52 +1,14 @@
-import Foundation
-
-let banner = """
- ███▄ ▄█▀█▓  ▄▄▄        ▄█▄  ▄         ███▄ ▄█▀█▓ ▄▄▄█▄███▓  ██▒███
-▓██▒▀█▀ ██▒ ▒▄▀ █▄     ▓ █▀ ▀█        ▓██▒▀█▀ ██▒ ▓  ██▒ ▓▒ ▓██░  ██▓
-▓██    ▓█ ░ ▒██  ▀█▄   ▒▓█    ▄       ▓██    ▓█ ░ ▒ ▓██░ ▒░ ▓██░ ██▓▒
-▒██    ▒    ░▄█▄▄▄▄██  ▒▒▒▄ ▄  ▒      ▒██    ▒    ░ ▓▄█▓ ░  ▒▄ ▄█▒▓ ▒
-▒▄█▒   ░ █▒  ▓█   ▓██▒ ▒ ▒   ▀ ░      ▒▄█▒   ░ █▒   ▒██▒ ░  ▒██▒ ░  ░
-░ ▒░   ░  ░  ▒▒   ▓▒█░ ░ ░▒ ▓  ░      ░ ▒░   ░  ░   ▒ ░░    ▒▓▒░ ░  ░
-░  ░      ░   ▒   ▒▒ ░   ░  ▒         ░  ░      ░     ░     ░▒ ░
-░      ░      ░   ▒    ░              ░      ░      ░       ░░
-       ░          ░  ░ ░ ░                   ░
-                       ░
-""".components(separatedBy: "\n")
-
-/// Where the light falls on the logo: H = highlighted character, B = highlighted on solid, F = solid.
-private let bannerLight = """
-        B                 BFF                 B       B
- H      H    BBF        FH             H      H      H       H
- H      HF   H                         H      HF     H       H
- H      FF   B               FF        H      FF     B       BF
- B      F                 FFF          B      F
-""".components(separatedBy: "\n")
-
-let bannerWidth = 72
-var paintedBanner: [String] {
-    guard Style.enabled else { return banner.map { " " + $0 } }
-    return banner.enumerated().map { y, line in
-        let shade = [45, 45, 39, 39, 33, 33, 27, 26, 25, 24][y]
-        let light = y < bannerLight.count ? Array(bannerLight[y]) : []
-        var out = " "
-        for (x, c) in line.enumerated() {
-            switch x < light.count ? light[x] : " " {
-            case "H": out += Style.paint(String(c), "38;5;195")
-            case "B": out += Style.paint(String(c), "38;5;195;48;5;\(shade)")
-            case "F": out += Style.paint("█", "38;5;\(shade)")
-            default: out += c == " " ? " " : Style.paint(String(c), "38;5;\(shade)")
-            }
-        }
-        return out
-    }
-}
+import AppKit
 
 enum Style: String {
-    case dim = "2", bold = "1", inverse = "7", accent = "38;5;39", good = "32", bad = "31"
+    /// Blue means "selected" or "in progress", green "done", red "failed"; everything else stays in the terminal's own color.
+    case dim = "2", bold = "1", accent = "38;5;33", good = "32", bad = "31"
     static let enabled = isatty(1) == 1 && ProcessInfo.processInfo.environment["NO_COLOR"] == nil
         && ProcessInfo.processInfo.environment["TERM"] != "dumb"
 
     static func paint(_ s: String, _ code: String) -> String { enabled ? "\u{1B}[\(code)m\(s)\u{1B}[0m" : s }
+    /// White on the logo's blue (6.4:1). Without colors it must still be visible, so it falls back to reverse video.
+    static func selected(_ s: String) -> String { enabled ? paint(s, "1;38;5;231;48;5;25") : "\u{1B}[7m\(s)\u{1B}[0m" }
     func callAsFunction(_ s: String) -> String { Self.paint(s, rawValue) }
 }
 
@@ -61,7 +23,13 @@ func pad(_ s: String, _ width: Int) -> String {
 
 func bar(_ fraction: Double, _ width: Int) -> String {
     let full = Int((min(max(fraction, 0), 1) * Double(width)).rounded())
-    return String(repeating: "█", count: full) + String(repeating: "░", count: width - full)
+    return String(repeating: "━", count: full) + String(repeating: "─", count: width - full)
+}
+
+struct Hint {
+    let key: String, label: String
+    init(_ key: String, _ label: String) { self.key = key; self.label = label }
+    var width: Int { key.count + 1 + label.count }
 }
 
 private var original = termios()
@@ -104,25 +72,45 @@ enum Screen {
         tcsetattr(0, TCSADRAIN, &t)
     }
 
-    /// The logo, sized by the window alone so that it is the same on every screen.
-    private static var logo: [String] {
+    /// Logo, sized by the window alone so that it is the same on every screen, with air around it if there is room.
+    private static var masthead: [String] {
         let (rows, cols) = size
-        guard cols >= bannerWidth, rows >= 22 else { return ["  " + Style.accent("macmtp")] }
-        // The last five lines are only the drips; small windows need that space for the list.
-        return rows >= 34 ? paintedBanner : Array(paintedBanner.prefix(5))
+        if cols >= 73, rows >= 24 { return rows >= 28 ? [""] + Logo.large.painted + [""] : Logo.large.painted }
+        if cols >= 38, rows >= 14 { return rows >= 18 ? [""] + Logo.small.painted + [""] : Logo.small.painted }
+        return ["  " + Style.accent("macmtp")]
     }
 
     /// Everything above the content: logo and the current place.
     static func header(_ path: [String]) -> [String] {
-        [""] + logo + ["", "  " + Style.bold(fit(path.joined(separator: " › "), size.cols - 4)), ""]
+        // When the path is too long, its end matters most: that is where you are.
+        var parts = path
+        while parts.count > 2, parts.joined(separator: " › ").count > size.cols - 4 {
+            parts.remove(at: parts[1] == "…" ? 2 : 1)
+            if parts[1] != "…" { parts.insert("…", at: 1) }
+            if parts.count == 3 { break }
+        }
+        return masthead + ["  " + Style.bold(fit(parts.joined(separator: " › "), size.cols - 4)), ""]
+    }
+
+    private static func line(_ hints: [Hint]) -> String {
+        "  " + hints.map { Style.bold($0.key) + " " + Style.dim($0.label) }.joined(separator: "   ")
     }
 
     /// Draws a complete screen: header, content, and the key hints on the last line.
-    static func draw(_ path: [String], _ body: [String], hints: String = "") {
+    static func draw(_ path: [String], _ body: [String], hints: [Hint] = []) {
         let head = header(path), room = max(0, size.rows - head.count - 1)
-        let content = body.prefix(room) + Array(repeating: "", count: max(0, room - body.count))
-        let lines = head + content + ["  " + Style.dim(fit(hints, size.cols - 4))]
-        draw(lines: lines)
+        draw(lines: head + body.prefix(room) + Array(repeating: "", count: max(0, room - body.count)) + [line(hints)])
+    }
+
+    /// The one bit of motion: at launch the logo runs down like paint, in under half a second.
+    /// Any key skips it, and it stays still if Reduce Motion is on.
+    static func reveal() {
+        guard Style.enabled, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let lines = masthead
+        for n in 1...lines.count {
+            draw(lines: lines.prefix(n) + Array(repeating: "", count: max(0, size.rows - n)))
+            if Keyboard.waiting(milliseconds: 35) { return }
+        }
     }
 
     static func draw(lines: [String]) {
@@ -132,7 +120,7 @@ enum Screen {
     }
 
     /// Like `draw`, but `work` can print below `body`. Only that area scrolls; header and hints stay in place.
-    static func scrolling<T>(_ path: [String], _ body: [String], hints: String, _ work: () throws -> T) rethrows -> T {
+    static func scrolling<T>(_ path: [String], _ body: [String], hints: [Hint], _ work: () throws -> T) rethrows -> T {
         draw(path, body, hints: hints)
         let first = min(header(path).count + body.count + 1, max(1, size.rows - 2))
         print("\u{1B}[\(first);\(max(first + 1, size.rows - 1))r\u{1B}[\(first);1H", terminator: "")
@@ -142,8 +130,8 @@ enum Screen {
     }
 
     /// Replaces the key hints without moving the cursor.
-    static func hints(_ text: String) {
-        print("\u{1B}7\u{1B}[\(size.rows);1H  " + Style.dim(fit(text, size.cols - 4)) + "\u{1B}[K\u{1B}8", terminator: "")
+    static func hints(_ hints: [Hint]) {
+        print("\u{1B}7\u{1B}[\(size.rows);1H" + line(hints) + "\u{1B}[K\u{1B}8", terminator: "")
         fflush(stdout)
     }
 }

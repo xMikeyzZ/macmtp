@@ -3,7 +3,7 @@ import Foundation
 /// Thrown on q or Ctrl-C so that open connections are closed on the way out.
 public struct Quit: Error {}
 
-enum Key: Equatable { case char(Character), up, down, left, right, pageUp, pageDown, enter, escape, backspace, other }
+enum Key: Equatable { case char(Character), up, down, left, right, pageUp, pageDown, enter, escape, backspace, resized, other }
 
 enum Keyboard {
     private static func byte() throws -> UInt8 {
@@ -18,19 +18,16 @@ enum Keyboard {
         return b
     }
 
-    private static func waiting() -> Bool {
+    static func waiting(milliseconds: Int32 = 30) -> Bool {
         var p = pollfd(fd: 0, events: Int16(POLLIN), revents: 0)
-        return poll(&p, 1, 30) > 0
-    }
-
-    static func waitBriefly(milliseconds: Int32) {
-        var p = pollfd(fd: 0, events: Int16(POLLIN), revents: 0)
-        _ = poll(&p, 1, milliseconds)
+        return poll(&p, 1, milliseconds) > 0
     }
 
     static func discardInput() { tcflush(0, TCIFLUSH) }
 
-    static func key() throws -> Key {
+    /// Waits for a key. With `drawnFor`, also returns `.resized` once the window no longer has that size.
+    static func key(drawnFor size: (rows: Int, cols: Int)? = nil) throws -> Key {
+        if let size { while !waiting(milliseconds: 100) { if Screen.size != size { return .resized } } }
         let b = try byte()
         switch b {
         case 10, 13: return .enter
