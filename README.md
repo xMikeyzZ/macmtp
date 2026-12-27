@@ -95,4 +95,4 @@ menu with two simulated devices. `swift test --package-path App` checks the app.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The logo uses the FIGlet font "Bloody", see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

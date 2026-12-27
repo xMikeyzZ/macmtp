@@ -27,6 +27,7 @@ xcrun vtool -set-build-version macos 14.0 "$(xcrun --sdk macosx --show-sdk-versi
     -output "$app/Contents/MacOS/MacMTP" "$bin/MacMTP" 2>/dev/null
 chmod +x "$app/Contents/MacOS/MacMTP"
 cp App/Resources/Info.plist "$app/Contents/"
+cp LICENSE THIRD-PARTY-NOTICES.md "$app/Contents/Resources/"
 # actool hands the work to a background service, which does not know this folder: only absolute paths are safe.
 xcrun actool "$root/App/Resources/Assets.xcassets" "$root/App/Resources/AppIcon.icon" --compile "$app/Contents/Resources" \
     --platform macosx --minimum-deployment-target 14.0 --app-icon AppIcon --accent-color AccentColor \

@@ -62,7 +62,8 @@ installing, finished, stopped, unplug. They are in `SimulatedDevice.swift` and u
 - Dragging files out to the Finder is not supported. Get does the same.
 - If a download fails on the Mac's side in the middle of a file, for example because the disk is full, the connection is closed.
 - The app is signed ad hoc. Giving it to others needs a Developer ID and notarization.
-- The logo comes from an online text art generator with an unverified license. The repository is public with it, by the owner's decision.
+- The logo is based on the FIGlet font "Bloody" from the MIT-licensed figlet.js, see `THIRD-PARTY-NOTICES.md`. The font file names
+  who converted it, but not who drew the original.
 - Android phones have never been tested, in both products. macOS may hold them through `ptpcamerad`.
 - Files over 4 GB are only tested with simulated devices.
 
@@ -72,4 +73,4 @@ installing, finished, stopped, unplug. They are in `SimulatedDevice.swift` and u
    dragging), getting, both ways of stopping and installing a small nsp work. Unplugging was simulated by resetting the USB device during a download.
 2. Test an Android phone.
 3. Send folders (create them with SendObjectInfo, format 0x3001).
-4. Settle the logo's license, then decide on notarized downloads.
+4. Decide on notarized downloads.
