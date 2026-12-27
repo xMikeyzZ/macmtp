@@ -21,7 +21,11 @@ bin=$(swift build --package-path App -c "$config" $archs --show-bin-path)
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$bin/MacMTP" "$app/Contents/MacOS/"
+# SwiftPM notes the oldest supported macOS as the SDK. macOS then runs the app with the window design of that
+# version, where the sidebar's edge does not line up with the title bar.
+xcrun vtool -set-build-version macos 14.0 "$(xcrun --sdk macosx --show-sdk-version)" -replace \
+    -output "$app/Contents/MacOS/MacMTP" "$bin/MacMTP" 2>/dev/null
+chmod +x "$app/Contents/MacOS/MacMTP"
 cp App/Resources/Info.plist "$app/Contents/"
 # actool hands the work to a background service, which does not know this folder: only absolute paths are safe.
 xcrun actool "$root/App/Resources/Assets.xcassets" "$root/App/Resources/AppIcon.icon" --compile "$app/Contents/Resources" \

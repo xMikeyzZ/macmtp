@@ -26,6 +26,7 @@ Inside `App/Sources/MacMTP`:
 ```sh
 swift build -c release          # the tool
 scripts/build-app.sh            # the app, in build/MacMTP.app (needs Xcode)
+scripts/build-dmg.sh            # the same app for Apple silicon and Intel, in a disk image
 swift run selftest              # core and tool
 swift test --package-path App   # the app's model
 ```
@@ -50,6 +51,9 @@ installing, finished, stopped, unplug. They are in `SimulatedDevice.swift` and u
 - **No App Sandbox.** USB access from inside it has not been tested.
 - **Design.** Standard macOS controls. The logo appears only without a device and in the About window; its blue is the
   accent color. Transfers are in an inspector on the right, not at the bottom, where windows are often cut off.
+- **SDK.** SwiftPM writes the oldest supported macOS into the app as its SDK. `build-app.sh` corrects this, otherwise macOS
+  shows the window in an old design in which the sidebar's edge does not line up with the title bar.
+- **Disk image.** `dmg-layout.swift` writes the `.DS_Store` itself, because the Finder no longer saves a scripted layout reliably.
 - **Icon.** `scripts/make-icon.py` draws the layer, `App/Resources/AppIcon.icon` is the Icon Composer file.
 
 ## Known limits

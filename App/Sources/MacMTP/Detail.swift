@@ -312,9 +312,23 @@ private struct PathBar: NSViewRepresentable {
         c.pathItems = steps.enumerated().map { n, step in
             let item = NSPathControlItem()
             item.title = step.0
-            item.image = n == 0 ? NSImage(systemSymbolName: storage.symbol, accessibilityDescription: nil) : NSWorkspace.shared.icon(for: .folder)
+            item.image = n == 0
+                ? Self.square(storage.symbol)
+                : NSWorkspace.shared.icon(for: .folder)
             return item
         }
+    }
+
+    /// The path control stretches images to a square, so the symbol needs to be one.
+    private static func square(_ symbol: String) -> NSImage? {
+        guard let s = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .regular)) else { return nil }
+        let image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { r in
+            s.draw(in: NSRect(x: (r.width - s.size.width) / 2, y: (r.height - s.size.height) / 2, width: s.size.width, height: s.size.height))
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
 
     @MainActor final class Coordinator: NSObject {

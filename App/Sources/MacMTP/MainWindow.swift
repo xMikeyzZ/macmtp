@@ -28,20 +28,29 @@ struct MainWindow: View {
             Button("Forward", systemImage: "chevron.forward") { model.goForward() }
                 .disabled(!model.canGoForward).help("Go forward")
         }
-        ToolbarItemGroup(placement: .primaryAction) {
+        ToolbarItem(placement: .primaryAction) {
             Button("Send", systemImage: "arrow.up") { model.chooseFilesToSend() }
                 .labelStyle(.titleAndIcon) // the two things the app is for, and the symbols alone look alike
                 .disabled(!model.canSend)
                 .help("Send files from this Mac to the open folder")
+        }
+        gap
+        ToolbarItem(placement: .primaryAction) {
             Button("Get", systemImage: "arrow.down") { model.get(model.selection) }
                 .labelStyle(.titleAndIcon)
                 .disabled(!model.canGet)
                 .help("Save the selected files and folders on this Mac")
         }
+        gap
         ToolbarItem(placement: .primaryAction) {
             Button("Transfers", systemImage: "arrow.up.arrow.down") { model.showsTransfers.toggle() }
                 .help(model.showsTransfers ? "Hide transfers" : "Show transfers")
         }
+    }
+
+    /// Since macOS 26, neighbouring buttons share one background, and their labels run together.
+    @ToolbarContentBuilder private var gap: some ToolbarContent {
+        if #available(macOS 26, *) { ToolbarSpacer(.fixed, placement: .primaryAction) }
     }
 }
 
