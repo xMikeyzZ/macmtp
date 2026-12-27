@@ -67,6 +67,11 @@ import Testing
         let t = m.transfers.all[0]
         try await wait("finished") { !t.isActive }
         #expect(t.files.map(\.status) == [.failed("Folders can’t be sent yet"), .copied, .skipped])
+        // The list shows the files of all transfers. Shared ids made it show the wrong ones.
+        m.send([folder.appendingPathComponent("new.txt")])
+        try await wait("second transfer finished") { !m.transfers.isActive }
+        let ids = m.transfers.all.flatMap(\.files).map(\.id)
+        #expect(ids.count == 4 && Set(ids).count == 4)
         try await wait("the new file shows up") { m.rows.contains { $0.name == "new.txt" } }
     }
 

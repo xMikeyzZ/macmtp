@@ -63,7 +63,7 @@ final class FakeDevice: Transport {
             w.u32(1); w.u16(h == 10 ? 0x3000 : 0x3001); w.u16(0); w.u32(42); w.u16(0)
             for _ in 0..<7 { w.u32(0) }
             w.u16(0); w.u32(0); w.u32(0); w.string(h == 10 ? "übung.txt" : "switch")
-            if h == 10 { w.string(""); w.string("20261224T183000Z") }
+            w.string(""); w.string(h == 10 ? "20261224T183000Z" : "19700101T000000")
         case 0x100C:
             if refuse { return reply(3, 0x200C) }
             _ = try r.u32(); _ = try r.u16(); _ = try r.u16(); announced = try r.u32(); _ = try r.u16()

@@ -58,13 +58,14 @@ installing, finished, stopped, unplug. They are in `SimulatedDevice.swift` and u
 - Dragging files out to the Finder is not supported. Get does the same.
 - If a download fails on the Mac's side in the middle of a file, for example because the disk is full, the connection is closed.
 - The app is signed ad hoc. Giving it to others needs a Developer ID and notarization.
-- The logo comes from an online text art generator with an unverified license. Settle this before the repository goes public.
+- The logo comes from an online text art generator with an unverified license. The repository is public with it, by the owner's decision.
 - Android phones have never been tested, in both products. macOS may hold them through `ptpcamerad`.
 - Files over 4 GB are only tested with simulated devices.
 
 ## Next steps
 
-1. Use the app with a real device: plugging in and out, sending, installing, stopping.
+1. Test the rest of the app with a real device. Connecting, listing, sending and getting small files and disconnecting work
+   with a Switch running DBI. Installing, stopping, unplugging and dragging from the Finder have not been tried.
 2. Test an Android phone.
 3. Send folders (create them with SendObjectInfo, format 0x3001).
-4. Decide on the logo's license, then on publishing and notarization.
+4. Settle the logo's license, then decide on notarized downloads.

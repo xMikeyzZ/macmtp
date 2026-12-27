@@ -44,7 +44,7 @@ check(st.map(\.name) == ["1: SD Card", "3: Nand SYSTEM", "5: SD Card install"], 
 check(st.map(\.isWritable) == [true, false, true] && st.map({ $0.installTypes != nil }) == [false, false, true], "DBI system partition is protected")
 let l = try s.list(st[0])
 check(l.items.map(\.name) == ["switch", "übung.txt"] && l.unreadable == 1, "listing survives a broken entry")
-check(l.items[1].modified == Date(timeIntervalSince1970: 1_798_137_000) && l.items[0].modified == nil, "modification date, if there is one")
+check(l.items[1].modified == Date(timeIntervalSince1970: 1_798_137_000) && l.items[0].modified == nil, "modification date, unless the device does not know it")
 check(try s.folder(st[0], path: "Switch") == 11, "find folder")
 
 let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

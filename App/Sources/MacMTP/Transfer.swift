@@ -11,7 +11,8 @@ import Observation
         case failed(String)
     }
     struct File: Identifiable {
-        let id: Int
+        /// Unique across transfers: the list shows them all, and mixes up rows with the same id.
+        let id = UUID()
         let name: String
         let size: UInt64?
         var status = Status.waiting
@@ -54,8 +55,8 @@ import Observation
     /// Nil if the device did not say how large some files are.
     var bytes: (done: UInt64, total: UInt64)? {
         var all: UInt64 = 0, finished: UInt64 = 0
-        for f in files where [.copied, .waiting, .copying].contains(f.status) {
-            guard let size = f.id == current ? total ?? f.size : f.size else { return nil }
+        for (n, f) in files.enumerated() where [.copied, .waiting, .copying].contains(f.status) {
+            guard let size = n == current ? total ?? f.size : f.size else { return nil }
             switch f.status {
             case .copied: all += size; finished += size
             case .waiting: all += size
@@ -126,7 +127,7 @@ import Observation
         var good: [URL] = [], bad: [Transfer.File] = []
         for url in urls {
             if let reason = Self.refusal(url, for: storage) {
-                bad.append(.init(id: bad.count, name: url.lastPathComponent, size: nil, status: .failed(reason)))
+                bad.append(.init(name: url.lastPathComponent, size: nil, status: .failed(reason)))
             } else { good.append(url) }
         }
         start(t, on: device, refused: bad, finished: finished) { s in
@@ -194,7 +195,7 @@ import Observation
             t.finish(problem: Device.text(error))
             return device.report(error)
         }
-        t.files = refused + job.files.enumerated().map { .init(id: refused.count + $0.offset, name: $0.element.name, size: $0.element.size) }
+        t.files = refused + job.files.map { .init(name: $0.name, size: $0.size) }
         t.unreadable = (job as? GetJob)?.unreadable ?? 0
         t.phase = .copying
         let count = job.files.count

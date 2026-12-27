@@ -31,7 +31,8 @@ public struct Item {
 
     /// Parses "20261224T183000", optionally followed by tenths, "Z" or an offset like "+0100".
     static func date(_ s: String) -> Date? {
-        guard s.count >= 15 else { return nil }
+        // Some devices, such as DBI, send the start of 1970 when they don't know the date.
+        guard s.count >= 15, !s.hasPrefix("19700101T") else { return nil }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyyMMdd'T'HHmmss"
