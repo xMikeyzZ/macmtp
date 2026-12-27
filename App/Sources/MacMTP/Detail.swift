@@ -174,8 +174,13 @@ private struct FileTable: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
+        // A new table starts with the ideal widths even if they don't fit, and then cuts off the last columns.
+        GeometryReader { table(isNarrow: $0.size.width < 680) }
+    }
+
+    private func table(isNarrow: Bool) -> some View {
         @Bindable var model = model
-        Table(model.rows, selection: $model.selection, sortOrder: $model.sortOrder) {
+        return Table(model.rows, selection: $model.selection, sortOrder: $model.sortOrder) {
             TableColumn("Name", value: \.name, comparator: .localizedStandard) { row in
                 HStack(spacing: 6) {
                     Image(nsImage: row.icon).resizable().frame(width: 16, height: 16).accessibilityHidden(true)
@@ -183,7 +188,7 @@ private struct FileTable: View {
                 }
                 .help(row.name)
             }
-            .width(min: 200, ideal: 280)
+            .width(min: 200, ideal: isNarrow ? 200 : 280)
             TableColumn("Date Modified", value: \.modified) { row in
                 // Like the Finder, a narrow column gives up the time before anything is cut off.
                 ViewThatFits(in: .horizontal) {
@@ -192,15 +197,15 @@ private struct FileTable: View {
                 }
                 .lineLimit(1).foregroundStyle(.secondary)
             }
-            .width(min: 90, ideal: 156)
+            .width(min: 90, ideal: isNarrow ? 90 : 156)
             TableColumn("Size", value: \.size) { row in
                 Text(row.item.isFolder ? "--" : row.item.size == .max ? "Over 4 GB" : formatted(UInt64(row.item.size)))
                     .monospacedDigit().foregroundStyle(.secondary)
             }
-            .width(min: 64, ideal: 76)
+            .width(min: 64, ideal: isNarrow ? 64 : 76)
             .alignment(.trailing)
             TableColumn("Kind", value: \.kind) { row in Text(row.kind).foregroundStyle(.secondary) }
-                .width(min: 60, ideal: 120)
+                .width(min: 60, ideal: isNarrow ? 60 : 120)
         }
         .tableStyle(.inset)
         .alternatingRowBackgrounds(model.rows.isEmpty ? .disabled : .enabled)

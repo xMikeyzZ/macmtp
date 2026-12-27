@@ -261,7 +261,12 @@ struct Row: Identifiable {
         guard t.phase == .copying else { return transfers.stopNow(t) }
         let alert = NSAlert()
         alert.messageText = "Stop copying?"
-        alert.informativeText = "Stopping now leaves the current file incomplete. The device’s MTP mode then has to be restarted."
+        let restart = "The device’s MTP mode then has to be restarted."
+        switch t.kind {
+        case .send: alert.informativeText = "Stopping now leaves an incomplete file on the device. Delete it there before you send it again. \(restart)"
+        case .install: alert.informativeText = "Stopping now leaves the installation incomplete. \(restart)"
+        case .get: alert.informativeText = "Stopping now discards the current file. \(restart)"
+        }
         alert.addButton(withTitle: t.files.count - t.position > 0 ? "Stop After This File" : "Finish This File")
         alert.addButton(withTitle: "Stop Now").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel").keyEquivalent = "\u{1B}"

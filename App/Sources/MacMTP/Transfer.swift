@@ -105,6 +105,11 @@ import Observation
         phase = .finished
     }
 
+    /// Some devices show an incomplete file with its full size, so sending it again would skip it.
+    fileprivate var incomplete: String {
+        kind == .send ? "Incomplete. Delete it on the device before you send it again." : "Incomplete"
+    }
+
     func stopAfterFile() { stopsAfterFile = true }
     fileprivate func markStopped() { stopsNow = true }
 }
@@ -215,7 +220,7 @@ import Observation
                 }
                 t.end(index, copied ? .copied : .skipped)
             } catch let error as ConnectionLost {
-                t.end(index, .failed("Incomplete"))
+                t.end(index, .failed(t.incomplete))
                 t.finish(problem: Device.text(error))
                 return device.report(error)
             } catch {

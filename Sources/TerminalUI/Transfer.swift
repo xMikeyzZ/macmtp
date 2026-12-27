@@ -16,7 +16,7 @@ public func label(_ i: Item) -> String {
 
 /// Handles files one after another with a progress bar and returns how many did not make it.
 /// `work` returns false for a file that already exists. Throws if the connection breaks.
-private func queue(_ names: [String], done verb: String, work: (Int, @escaping (UInt64, UInt64?) -> Void) throws -> Bool) throws -> Int {
+private func queue(_ names: [String], done verb: String, leavesPartial: Bool = false, work: (Int, @escaping (UInt64, UInt64?) -> Void) throws -> Bool) throws -> Int {
     let live = isatty(1) == 1
     let width = Screen.size.cols
     var failed: [String] = []
@@ -55,6 +55,7 @@ private func queue(_ names: [String], done verb: String, work: (Int, @escaping (
         } catch {
             guard case MTPError.response = error else {
                 print("\n  Stopped, \(names.count - n - 1) files not attempted.")
+                if leavesPartial { print("  \(name) may be incomplete. Delete it on the device before you send it again.") }
                 throw error
             }
             show(Style.bad("✗ \(error)") + "\n") // the connection itself is still fine
@@ -72,7 +73,7 @@ private func queue(_ names: [String], done verb: String, work: (Int, @escaping (
 /// Copies files to the device.
 public func transfer(_ files: [URL], over s: MTPSession, to storage: Storage, parent: UInt32?) throws -> Int {
     let job = try SendJob(files, over: s, to: storage, parent: parent)
-    return try queue(job.files.map(\.name), done: "sent") { try job.copy($0, over: s, progress: $1) }
+    return try queue(job.files.map(\.name), done: "sent", leavesPartial: storage.installTypes == nil) { try job.copy($0, over: s, progress: $1) }
 }
 
 /// Copies files and whole folders from the device into `target`. Existing files are never overwritten.

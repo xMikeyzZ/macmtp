@@ -1,10 +1,13 @@
 #!/bin/sh
 # Builds build/MacMTP.app. Needs Xcode, because the Command Line Tools can't compile the icon.
-# Usage: scripts/build-app.sh [debug|release]
+# Usage: scripts/build-app.sh [debug|release] [universal]
+# "universal" builds for Apple silicon and Intel instead of only for this Mac.
 set -eu
 cd "$(dirname "$0")/.."
 root=$(pwd)
 config=${1:-release}
+archs=
+[ "${2:-}" = universal ] && archs="--arch arm64 --arch x86_64"
 app=$root/build/MacMTP.app
 
 if ! xcrun --find actool >/dev/null 2>&1; then
@@ -12,8 +15,9 @@ if ! xcrun --find actool >/dev/null 2>&1; then
     exit 1
 fi
 
-swift build --package-path App -c "$config" --product MacMTP
-bin=$(swift build --package-path App -c "$config" --show-bin-path)
+# shellcheck disable=SC2086 # $archs is several arguments, or none
+swift build --package-path App -c "$config" $archs --product MacMTP
+bin=$(swift build --package-path App -c "$config" $archs --show-bin-path)
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"

@@ -123,7 +123,7 @@ import Testing
         try await wait("copying") { t.done > 0 }
         m.transfers.stopNow(t)
         try await wait("stopped") { !t.isActive }
-        #expect(t.files.map(\.status) == [.failed("Incomplete"), .notCopied])
+        #expect(t.files.map(\.status) == [.failed("Incomplete. Delete it on the device before you send it again."), .notCopied])
         #expect(m.device?.state == .needsRestart("The transfer was stopped."))
         #expect(m.storage == nil && m.placeName == "Pixel 8")
         m.connect(m.device!)

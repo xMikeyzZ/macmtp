@@ -8,6 +8,9 @@ Copy files between a Mac and any MTP device, with an app or from the terminal. N
 Both follow the same rules: existing files are never overwritten, on either side, and nothing can be deleted
 on the device.
 
+Download both from the [releases page](https://github.com/xMikeyzZ/macmtp/releases). They are not notarized by Apple, so
+macOS blocks them the first time. The release notes say how to open them. Or build them yourself:
+
 ```sh
 git clone https://github.com/xMikeyzZ/macmtp.git
 cd macmtp
@@ -72,7 +75,8 @@ macmtp get 1 DCIM ~/Pictures
 
 - **"In use by another program"**: only one program can use the device at a time. Quit the one named in the message.
 - **Device not found**: unlock it, check that MTP is on, and try another cable. Some cables only charge.
-- **After an interrupted transfer**: reconnect the device or restart its MTP mode.
+- **After an interrupted transfer**: reconnect the device or restart its MTP mode. If you were sending, delete the
+  incomplete file on the device first. It can show its full size there and would be skipped as already existing.
 
 ## Tested devices
 

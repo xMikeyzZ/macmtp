@@ -64,8 +64,8 @@ installing, finished, stopped, unplug. They are in `SimulatedDevice.swift` and u
 
 ## Next steps
 
-1. Test the rest of the app with a real device. Connecting, listing, sending and getting small files and disconnecting work
-   with a Switch running DBI. Installing, stopping, unplugging and dragging from the Finder have not been tried.
+1. Test the rest of the app with a real device. With a Switch running DBI, connecting, listing, sending (also by
+   dragging), getting, both ways of stopping and installing a small nsp work. Unplugging was simulated by resetting the USB device during a download.
 2. Test an Android phone.
 3. Send folders (create them with SendObjectInfo, format 0x3001).
 4. Settle the logo's license, then decide on notarized downloads.
