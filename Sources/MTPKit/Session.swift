@@ -270,8 +270,37 @@ public final class MTPSession {
 
     // MARK: Sending
 
-    public func send(file: URL, to storage: Storage, parent: UInt32? = nil, progress: (UInt64, UInt64) -> Void) throws {
-        let name = file.lastPathComponent.precomposedStringWithCanonicalMapping
+    /// Creates a folder and returns its handle.
+    private func createFolder(_ name: String, on storage: Storage, parent: UInt32?) throws -> UInt32 {
+        guard storage.isWritable, storage.installTypes == nil else { throw MTPError.usage("'\(storage.name)' is read-only or protected.") }
+        var w = Writer()
+        w.u32(storage.id); w.u16(0x3001); w.u16(0)
+        w.u32(0)
+        w.u16(0)
+        for _ in 0..<6 { w.u32(0) }
+        w.u32(parent ?? 0)
+        w.u16(1); w.u32(0); w.u32(0) // association type 1: a plain folder
+        w.string(name); w.string(""); w.string(""); w.string("")
+        _ = try run(Op.sendInfo, [storage.id, parent ?? Self.root], out: w.data)
+        // Ask the device instead of trusting the handle in its reply.
+        guard let made = try list(storage, parent: parent).items.first(where: { $0.isFolder && $0.name.lowercased() == name.lowercased() })
+        else { throw MTPError.usage("The device did not create the folder '\(name)'.") }
+        return made.handle
+    }
+
+    /// Like `folder`, but creates what is missing. Returns nil for the top level.
+    public func makeFolder(_ storage: Storage, path: String) throws -> UInt32? {
+        var parent: UInt32?
+        for part in path.split(separator: "/").map(String.init) {
+            let hit = try list(storage, parent: parent).items.first { $0.name.lowercased() == part.lowercased() }
+            if let hit, !hit.isFolder { throw MTPError.usage("'\(part)' on \(storage.name) is a file, not a folder.") }
+            parent = try hit?.handle ?? createFolder(part, on: storage, parent: parent)
+        }
+        return parent
+    }
+
+    public func send(file: URL, as newName: String? = nil, to storage: Storage, parent: UInt32? = nil, progress: (UInt64, UInt64) -> Void) throws {
+        let name = (newName ?? file.lastPathComponent).precomposedStringWithCanonicalMapping
         guard storage.isWritable else { throw MTPError.usage("'\(storage.name)' is read-only or protected.") }
         guard name.utf16.count < 255 else { throw MTPError.usage("File name too long: \(name)") }
         let handle = try FileHandle(forReadingFrom: file)
